@@ -1,0 +1,42 @@
+#! 
+# Step 1: Start menu
+
+# databases/ is created next to this script (inside the project folder)
+DB_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/databases"
+
+if [ -e "$DB_ROOT" ]
+then
+cd "$DB_ROOT"
+echo "DBMS is ready"
+
+else
+mkdir "$DB_ROOT"
+cd "$DB_ROOT"
+echo "DBMS is ready"
+fi
+
+
+select option in "Create Database" "List Databases" "Connect To Database" "Drop Database" "Exit"
+do
+case $option in 
+"Create Database")
+echo "Create Database (step 2)"
+;;
+"List Databases")
+echo "List Databases (step 2)"
+;;
+"Connect To Database")
+echo "Connect To Database (step 2)"
+;;
+"Drop Database")
+echo "Drop Database (step 2)"
+;;
+"Exit")
+echo "Goodbye"
+break
+;;
+*)
+echo "Invalid choice"
+;;
+esac
+done
