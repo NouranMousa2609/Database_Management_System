@@ -1,0 +1,101 @@
+#! /usr/bin/bash
+RESERVED_WORDS=" ADD ALL ALTER AND ANY AS ASC AUTHORIZATION BACKUP BEGIN BETWEEN BREAK BROWSE BULK BY CASCADE CASE CHECK CHECKPOINT CLOSE CLUSTERED COALESCE COLLATE COLUMN COMMIT COMPUTE CONSTRAINT CONTAINS CONTAINSTABLE CONTINUE CONVERT CREATE CROSS CURRENT CURRENT_DATE CURRENT_TIME CURRENT_TIMESTAMP CURRENT_USER CURSOR DATABASE DBCC DEALLOCATE DECLARE DEFAULT DELETE DENY DESC DISK DISTINCT DISTRIBUTED DOUBLE DROP DUMP ELSE END ERRLVL ESCAPE EXCEPT EXEC EXECUTE EXISTS EXIT EXTERNAL FETCH FILE FILLFACTOR FOR FOREIGN FREETEXT FREETEXTTABLE FROM FULL FUNCTION GOTO GRANT GROUP HAVING HOLDLOCK IDENTITY IDENTITY_INSERT IDENTITYCOL IF IN INDEX INNER INSERT INTERSECT INTO IS JOIN KEY KILL LEFT LIKE LINENO LOAD MERGE NATIONAL NOCHECK NONCLUSTERED NOT NULL NULLIF OF OFF OFFSETS ON OPEN OPENDATASOURCE OPENQUERY OPENROWSET OPENXML OPTION OR ORDER OUTER OVER PERCENT PIVOT PLAN PRECISION PRIMARY PRINT PROC PROCEDURE PUBLIC RAISERROR READ READTEXT RECONFIGURE REFERENCES REPLICATION RESTORE RESTRICT RETURN REVERT REVOKE RIGHT ROLLBACK ROWCOUNT ROWGUIDCOL RULE SAVE SCHEMA SECURITYAUDIT SELECT SEMANTICKEYPHRASETABLE SEMANTICSIMILARITYDETAILSTABLE SEMANTICSIMILARITYTABLE SESSION_USER SET SETUSER SHUTDOWN SOME STATISTICS SYSTEM_USER TABLE TABLESAMPLE TEXTSIZE THEN TO TOP TRAN TRANSACTION TRIGGER TRUNCATE TRY_CONVERT TSEQUAL UNION UNIQUE UNPIVOT UPDATE UPDATETEXT USE USER VALUES VARYING VIEW WAITFOR WHEN WHERE WHILE WITH WRITETEXT "
+
+
+is_reserved() {
+upperWord="${1^^}"                      
+for reservedWord in $RESERVED_WORDS     
+do
+	if [ "$reservedWord" == "$upperWord" ]
+	then
+		return 0                        
+	fi
+done
+return 1                                
+}
+
+valid_name() {
+checkName="$1"
+
+# 1) empty
+case "$checkName" in
+"")
+return 1
+;;
+esac
+
+# 2) too long
+if [ ${#checkName} -gt 128 ]
+then
+return 2
+fi
+
+# 3) first character: letter only
+case "$checkName" in
+[A-Za-z]*)
+;;
+*)
+return 3
+;;
+esac
+
+# 4) every character: letter, digit, _ @ # $   (loop over the characters)
+for ((charIndex=0; charIndex<${#checkName}; charIndex++))
+do
+	oneChar="${checkName:charIndex:1}"
+	case "$oneChar" in
+	[A-Za-z0-9_@#$])
+	;;
+	*)
+	return 4
+	;;
+	esac
+done
+
+# 5) reserved keyword
+if is_reserved "$checkName"
+then
+return 5
+fi
+
+return 0
+}
+
+name_error() {
+case $1 in
+1)
+echo "Error: the name is empty. Please enter a name and try again."
+;;
+2)
+echo "Error: the name is too long (${#2} characters). The maximum is 128 characters. Please enter a shorter name and try again."
+;;
+3)
+echo "Error: '$2' starts with '${2:0:1}'. A name must start with a letter (A-Z, a-z). Please try again."
+;;
+4)
+
+for ((nameErrorIndex=0; nameErrorIndex<${#2}; nameErrorIndex++))
+do
+	nameErrorChar="${2:nameErrorIndex:1}"
+	case "$nameErrorChar" in
+	[A-Za-z0-9_@#$])
+	;;
+	" ")
+	echo "Error: '$2' contains a space. Spaces are not allowed; use _ instead (for example my_db). Please try again."
+	break
+	;;
+	*)
+	echo "Error: '$2' contains the character '$nameErrorChar' which is not allowed. Use only letters, digits and _ @ # \$ . Please try again."
+	break
+	;;
+	esac
+done
+;;
+5)
+echo "Error: '$2' is a reserved SQL Server keyword and cannot be used as a name. Please choose a different name and try again."
+;;
+*)
+echo "Error: the name is not valid. Please try again."
+;;
+esac
+}

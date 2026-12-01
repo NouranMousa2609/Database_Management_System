@@ -1,8 +1,13 @@
-#! 
+#! /usr/bin/bash
 # Step 1: Start menu
 
-# databases/ is created next to this script (inside the project folder)
+
+
 DB_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/databases"
+
+source "$(dirname "${BASH_SOURCE[0]}")/Validation/validate"
+source "$(dirname "${BASH_SOURCE[0]}")/Scripts/database"
+
 
 if [ -e "$DB_ROOT" ]
 then
@@ -20,23 +25,24 @@ select option in "Create Database" "List Databases" "Connect To Database" "Drop 
 do
 case $option in 
 "Create Database")
-echo "Create Database (step 2)"
+createDB
 ;;
 "List Databases")
-echo "List Databases (step 2)"
+listDB
 ;;
 "Connect To Database")
-echo "Connect To Database (step 2)"
+selectDB
 ;;
 "Drop Database")
-echo "Drop Database (step 2)"
+dropDB
 ;;
 "Exit")
 echo "Goodbye"
 break
 ;;
 *)
-echo "Invalid choice"
+echo "Error: '$REPLY' is not a valid choice. Please enter a number from 1 to 5 and try again."
 ;;
 esac
+REPLY=
 done

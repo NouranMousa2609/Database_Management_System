@@ -1,0 +1,118 @@
+#! /usr/bin/bash
+createDB() {
+    while true                      
+    do
+        read -r -p "Please Enter Database name: " dbName
+        valid_name "$dbName"        
+        nameCheck=$?                
+
+        if [ $nameCheck -eq 0 ]
+        then
+            break                   
+        fi
+
+        name_error $nameCheck "$dbName"   
+    done
+
+    if [ -e "$dbName" ]
+    then
+        echo "Error: database '$dbName' already exists."
+    else
+        mkdir "$dbName"
+        echo "Database '$dbName' was created successfully."
+    fi
+}
+
+listDB() {
+found=0
+for d in */
+do
+    if [ -d "$d" ]
+    then
+        if [ $found -eq 0 ]
+        then
+        echo "Existing databases:"
+        fi
+        echo "${d%/}"
+        found=1
+    fi
+done
+if [ $found -eq 0 ]
+then
+echo "There are no databases yet. Choose Create Database to make one."
+fi
+}
+
+
+selectDB() {
+    listDB                      
+    if [ $found -eq 0 ]         
+    then
+        return
+    fi
+
+    while true
+    do
+        read -r -p "Please Enter Database name: " selectedDb
+        valid_name "$selectedDb"
+        nameCheck=$?
+
+        if [ $nameCheck -eq 0 ]
+        then
+            break               
+        fi
+
+        name_error $nameCheck "$selectedDb"   
+    done
+
+    if [ -d "$selectedDb" ]
+    then
+        cd "$selectedDb"
+        echo "Database '$selectedDb' is selected."
+        # step 4: the table menu will be called here
+        cd "$DB_ROOT"
+    else
+        echo "Error: database '$selectedDb' does not exist."
+    fi
+}
+
+dropDB() {
+    listDB                      # print database names
+    if [ $found -eq 0 ]         # no databases, back to the menu
+    then
+        return
+    fi
+
+    while true
+    do
+        read -r -p "Please Enter Database name to drop: " dropName
+        valid_name "$dropName"
+        nameCheck=$?
+
+        if [ $nameCheck -eq 0 ]
+        then
+            break               # valid name
+        fi
+
+        name_error $nameCheck "$dropName"     # ask again
+    done
+
+    if [ ! -d "$dropName" ]
+    then
+        echo "Error: database '$dropName' does not exist."
+        return
+    fi
+
+    read -r -p "Are you sure you want to delete '$dropName' and all its tables? (y/n): " confirm
+    case $confirm in
+        y|Y|yes)
+            rm -r -- "$dropName" && echo "Database '$dropName' was dropped successfully."
+            ;;
+        n|N|no)
+            echo "Drop cancelled. Database '$dropName' was not deleted."
+            ;;
+        *)
+            echo "Error: please answer y or n. Nothing was deleted."
+            ;;
+    esac
+}
