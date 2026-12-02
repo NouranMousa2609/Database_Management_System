@@ -115,3 +115,41 @@ valid_datatype() {
 valid_yn() {
     [[ "$1" =~ ^[yYnN]$ ]]
 }
+
+# return codes: 0 ok, 1 empty, 2 contains ':', 3 not an int, 4 unknown datatype
+validate_value() {
+    local col_type="$1" value="$2"
+    if [ -z "$value" ]
+    then
+        return 1
+    fi
+    case "$value" in
+        *:*) return 2 ;;
+    esac
+    case "$col_type" in
+        int)    if [[ ! "$value" =~ ^-?[0-9]+$ ]]
+                then
+                    return 3
+                fi ;;
+        string) ;;
+        *)      return 4 ;;
+    esac
+    return 0
+}
+
+value_error() {
+    case $1 in
+    1) echo "Error: the value for '$2' is empty. Please enter a value." ;;
+    2) echo "Error: the value for '$2' contains ':' which is not allowed. Please try again." ;;
+    3) echo "Error: '$2' is an int column, so the value must be a whole number like 5 or -12. Please try again." ;;
+    *) echo "Error: unknown datatype '$3' for column '$2'." ;;
+    esac
+}
+
+# returns 0 if the value is NOT already in column $2 of file $1 (allowed), 1 if it is a duplicate
+validate_pk() {
+    local data_file="$1" col_index="$2" value="$3"
+    [ -s "$data_file" ] || return 0
+    ! VAL="$value" awk -F: -v c="$col_index" '$c == ENVIRON["VAL"] { found=1 } END { exit !found }' "$data_file"
+}
+
