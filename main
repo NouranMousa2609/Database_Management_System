@@ -1,0 +1,48 @@
+#! /usr/bin/bash
+# Step 1: Start menu
+
+
+
+DB_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/databases"
+
+source "$(dirname "${BASH_SOURCE[0]}")/Validation/validate"
+source "$(dirname "${BASH_SOURCE[0]}")/Scripts/database"
+
+
+if [ -e "$DB_ROOT" ]
+then
+cd "$DB_ROOT"
+echo "DBMS is ready"
+
+else
+mkdir "$DB_ROOT"
+cd "$DB_ROOT"
+echo "DBMS is ready"
+fi
+
+
+select option in "Create Database" "List Databases" "Connect To Database" "Drop Database" "Exit"
+do
+case $option in 
+"Create Database")
+createDB
+;;
+"List Databases")
+listDB
+;;
+"Connect To Database")
+selectDB
+;;
+"Drop Database")
+dropDB
+;;
+"Exit")
+echo "Goodbye"
+break
+;;
+*)
+echo "Error: '$REPLY' is not a valid choice. Please enter a number from 1 to 5 and try again."
+;;
+esac
+REPLY=
+done
