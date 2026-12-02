@@ -89,16 +89,91 @@ listTables() {
         echo "There are no tables yet. Choose Create Table to make one."
     fi
 }
+insertTable() {
+    local db_dir="$DB_ROOT/$selectedDb"
+    local table_name meta_file data_file check col_name col_type col_pk pk_label value row col_index
 
+    listTables
+    if ! compgen -G "$db_dir/*.meta" > /dev/null
+    then
+        return
+    fi
+
+    while true
+    do
+        read -r -p "Enter table name to insert into: " table_name
+        valid_name "$table_name"
+        check=$?
+        if [ $check -eq 0 ]
+        then
+            break
+        fi
+        name_error $check "$table_name"
+    done
+
+    meta_file="$db_dir/${table_name}.meta"
+    data_file="$db_dir/${table_name}.data"
+
+    if [ ! -s "$meta_file" ] || [ ! -f "$data_file" ]
+    then
+        echo "Error: table '$table_name' does not exist in '$selectedDb'."
+        return 1
+    fi
+
+    row=""
+    col_index=0
+
+    while IFS=: read -r -u 3 col_name col_type col_pk
+    do
+        col_index=$((col_index+1))
+        pk_label=""
+        if [ "$col_pk" = "yes" ]
+        then
+            pk_label=" [Primary Key]"
+        fi
+
+        while true
+        do
+            read -r -p "Enter $col_name value ($col_type)$pk_label: " value
+
+            validate_value "$col_type" "$value"
+            check=$?
+            if [ $check -ne 0 ]
+            then
+                value_error $check "$col_name" "$col_type"
+                continue
+            fi
+
+            if [ "$col_pk" = "yes" ] && ! validate_pk "$data_file" "$col_index" "$value"
+            then
+                echo "Error: '$value' already exists in primary key column '$col_name'. Please enter a different value."
+                continue
+            fi
+
+            break
+        done
+
+        if [ $col_index -eq 1 ]
+        then
+            row="$value"
+        else
+            row="$row:$value"
+        fi
+    done 3< "$meta_file"
+
+    echo "$row" >> "$data_file"
+    echo "Row inserted successfully into '$table_name'."
+}
 tableMenu() {
     PS3="Table menu> "
-    select choice in "Create Table" "List Tables" "Back To Main Menu"
+    select choice in "Create Table" "List Tables" "Insert into Table" "Back To Main Menu"
     do
         case $choice in
             "Create Table")      createTable ;;
             "List Tables")       listTables ;;
+            "Insert into Table") insertTable ;;
             "Back To Main Menu") break ;;
-            *) echo "Error: '$REPLY' is not a valid choice. Please enter a number from 1 to 3 and try again." ;;
+            *) echo "Error: '$REPLY' is not a valid choice. Please enter a number from 1 to 4 and try again." ;;
         esac
         echo
         REPLY=
