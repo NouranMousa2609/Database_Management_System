@@ -2,12 +2,11 @@
 # Step 1: Start menu
 
 
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+DB_ROOT="$SCRIPT_DIR/databases"
 
-DB_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/databases"
-
-source "$(dirname "${BASH_SOURCE[0]}")/Validation/validate"
-source "$(dirname "${BASH_SOURCE[0]}")/Scripts/database"
-
+source "$SCRIPT_DIR/Validation/validate"
+source "$SCRIPT_DIR/Scripts/database"
 
 if [ -e "$DB_ROOT" ]
 then

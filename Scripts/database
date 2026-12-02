@@ -1,4 +1,5 @@
 #! /usr/bin/bash
+source "$SCRIPT_DIR/Scripts/table.sh"
 createDB() {
     while true                      
     do
@@ -69,7 +70,7 @@ selectDB() {
     then
         cd "$selectedDb"
         echo "Database '$selectedDb' is selected."
-        # step 4: the table menu will be called here
+        tableMenu
         cd "$DB_ROOT"
     else
         echo "Error: database '$selectedDb' does not exist."
@@ -77,8 +78,8 @@ selectDB() {
 }
 
 dropDB() {
-    listDB                      # print database names
-    if [ $found -eq 0 ]         # no databases, back to the menu
+    listDB                      
+    if [ $found -eq 0 ]         
     then
         return
     fi
@@ -91,10 +92,10 @@ dropDB() {
 
         if [ $nameCheck -eq 0 ]
         then
-            break               # valid name
+            break               
         fi
 
-        name_error $nameCheck "$dropName"     # ask again
+        name_error $nameCheck "$dropName"     
     done
 
     if [ ! -d "$dropName" ]

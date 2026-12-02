@@ -25,7 +25,7 @@ return 1
 esac
 
 # 2) too long
-if [ ${#checkName} -gt 128 ]
+if [ ${#checkName} -gt 64 ]
 then
 return 2
 fi
@@ -98,4 +98,20 @@ echo "Error: '$2' is a reserved SQL Server keyword and cannot be used as a name.
 echo "Error: the name is not valid. Please try again."
 ;;
 esac
+}
+
+
+
+valid_positive_int() {
+    [[ "$1" =~ ^[1-9][0-9]*$ ]]
+}
+
+
+valid_datatype() {
+    [[ "$1" == "int" || "$1" == "string" ]]
+}
+
+
+valid_yn() {
+    [[ "$1" =~ ^[yYnN]$ ]]
 }
