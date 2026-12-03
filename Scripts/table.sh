@@ -2,7 +2,7 @@
 
 createTable() {
     local db_dir="$DB_ROOT/$selectedDb"
-    local table_name meta_file data_file col_count col_name col_type pk_choice pk_flag check i
+    local table_name meta_file data_file col_count col_name col_type pk_choice pk_flag check i default_pk pk_set
 
     while true; do
         read -rp "Enter table name: " table_name
@@ -32,6 +32,7 @@ createTable() {
 
     : > "$meta_file"
     : > "$data_file"
+    pk_set="no"
 
     for (( i = 1; i <= col_count; i++ )); do
         while true; do
@@ -54,12 +55,17 @@ createTable() {
         done
 
         pk_flag="no"
-        if [[ "$i" -eq 1 ]]; then
+        if [[ "$pk_set" == "no" ]]; then
+            default_pk="n"
+            [[ "$i" -eq 1 ]] && default_pk="y"
             while true; do
-                read -rp "Set '$col_name' as Primary Key? (y/n) [default: y]: " pk_choice
-                pk_choice="${pk_choice:-y}"
+                read -rp "Set '$col_name' as Primary Key? (y/n) [default: $default_pk]: " pk_choice
+                pk_choice="${pk_choice:-$default_pk}"
                 if valid_yn "$pk_choice"; then
-                    [[ "$pk_choice" =~ ^[yY]$ ]] && pk_flag="yes"
+                    if [[ "$pk_choice" =~ ^[yY]$ ]]; then
+                        pk_flag="yes"
+                        pk_set="yes"
+                    fi
                     break
                 fi
                 echo "Enter y or n."
@@ -71,7 +77,6 @@ createTable() {
 
     echo "Table '$table_name' created successfully in '$selectedDb'."
 }
-
 listTables() {
     local t tablesFound=0
     for t in *.meta
@@ -166,17 +171,121 @@ insertTable() {
 }
 tableMenu() {
     PS3="Table menu> "
-    select choice in "Create Table" "List Tables" "Insert into Table" "Back To Main Menu"
+    select choice in "Create Table" "List Tables" "Insert into Table" "Select From Table" "Back To Main Menu"
     do
         case $choice in
             "Create Table")      createTable ;;
             "List Tables")       listTables ;;
             "Insert into Table") insertTable ;;
+            "Select From Table") selectFromTable ;;
             "Back To Main Menu") break ;;
-            *) echo "Error: '$REPLY' is not a valid choice. Please enter a number from 1 to 4 and try again." ;;
+            *) echo "Error: '$REPLY' is not a valid choice. Please enter a number from 1 to 5 and try again." ;;
         esac
         echo
         REPLY=
     done
     PS3="#? "
+}
+
+printTable() {
+    local header="$1"
+    { echo "$header"; cat; } | awk -F: '
+    {
+        for (i = 1; i <= NF; i++) {
+            c[NR, i] = $i
+            if (length($i) > w[i]) w[i] = length($i)
+        }
+        if (NF > m) m = NF
+    }
+    END {
+        for (r = 1; r <= NR; r++) {
+            line = ""
+            for (i = 1; i <= m; i++) line = line sprintf("%-" (w[i] + 2) "s", c[r, i])
+            print line
+            if (r == 1) {
+                sep = ""
+                for (i = 1; i <= m; i++) {
+                    s = ""
+                    for (k = 1; k <= w[i]; k++) s = s "-"
+                    sep = sep sprintf("%-" (w[i] + 2) "s", s)
+                }
+                print sep
+            }
+        }
+        printf "(%d rows)\n", NR - 1
+    }'
+}
+
+selectFromTable() {
+    local db_dir="$DB_ROOT/$selectedDb"
+    local table_name meta_file data_file check mode header col_name col_index pk_name pk_index value
+
+    listTables
+    if ! compgen -G "$db_dir/*.meta" > /dev/null
+    then
+        return
+    fi
+
+    while true
+    do
+        read -r -p "Enter table name to select from: " table_name
+        valid_name "$table_name"
+        check=$?
+        if [ $check -eq 0 ]
+        then
+            break
+        fi
+        name_error $check "$table_name"
+    done
+
+    meta_file="$db_dir/${table_name}.meta"
+    data_file="$db_dir/${table_name}.data"
+
+    if [ ! -s "$meta_file" ] || [ ! -f "$data_file" ]
+    then
+        echo "Error: table '$table_name' does not exist in '$selectedDb'."
+        return 1
+    fi
+
+    header=$(cut -d: -f1 "$meta_file" | paste -sd: -)
+
+    echo "1) Whole table"
+    echo "2) Row by Primary Key"
+    echo "3) Specific column"
+    read -r -p "Choose 1, 2 or 3: " mode
+
+    case $mode in
+        1)
+            printTable "$header" < "$data_file"
+            ;;
+        2)
+            pk_index=$(awk -F: '$3 == "yes" { print NR }' "$meta_file")
+            if [ -z "$pk_index" ]
+            then
+                echo "Error: table '$table_name' has no Primary Key."
+                return 1
+            fi
+            pk_name=$(awk -F: '$3 == "yes" { print $1 }' "$meta_file")
+            read -r -p "Enter $pk_name value: " value
+
+            VAL="$value" awk -F: -v c="$pk_index" '$c == ENVIRON["VAL"]' "$data_file" | printTable "$header"
+            ;;
+        3)
+            while true
+            do
+                read -r -p "Enter column name: " col_name
+                if grep -q "^${col_name}:" "$meta_file"
+                then
+                    break
+                fi
+                echo "Error: column '$col_name' does not exist in '$table_name'. Please try again."
+            done
+
+            col_index=$(awk -F: -v n="$col_name" '$1 == n { print NR }' "$meta_file")
+            cut -d: -f"$col_index" "$data_file" | printTable "$col_name"
+            ;;
+        *)
+            echo "Error: please choose 1, 2 or 3."
+            ;;
+    esac
 }
