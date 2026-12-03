@@ -1,3 +1,4 @@
+shima@SHIMA:~/Desktop/Database_Management_System$ cat Scripts/table.sh
 
 #!/usr/bin/bash
 
@@ -525,6 +526,210 @@ update_table() {
     update_record "$@"
 }
 
+
+# ==========================================
+# DELETE MODULE
+# ==========================================
+
+delete_record() {
+    local db_dir="$DB_ROOT/$selectedDb"
+    local table_name meta_file data_file
+    local col_name col_type col_pk
+    local pk_index=-1 pk_name=""
+    local mode column_name column_index=-1 value
+    local row field found check confirm_choice i j
+    local header
+
+    local -a col_names=()
+    local -a col_types=()
+    local -a rows=()
+    local -a matching_rows=()
+    local -a remaining_rows=()
+    local -a fields=()
+
+    listTables
+
+    if ! compgen -G "$db_dir/*.meta" > /dev/null; then
+        return
+    fi
+
+    while true; do
+        read -r -p "Enter table name to delete from: " table_name
+        valid_name "$table_name"
+        check=$?
+
+        if [[ $check -ne 0 ]]; then
+            name_error "$check" "$table_name"
+            continue
+        fi
+
+        meta_file="$db_dir/${table_name}.meta"
+        data_file="$db_dir/${table_name}.data"
+
+        if [[ ! -s "$meta_file" || ! -f "$data_file" ]]; then
+            echo "Error: Table '$table_name' does not exist."
+            continue
+        fi
+        break
+    done
+
+    while IFS=: read -r col_name col_type col_pk; do
+        col_names+=("$col_name")
+        col_types+=("$col_type")
+        if [[ "$col_pk" == "yes" ]]; then
+            pk_index=$((${#col_names[@]} - 1))
+            pk_name="$col_name"
+        fi
+    done < "$meta_file"
+
+    if [[ ${#col_names[@]} -eq 0 ]]; then
+        echo "Error: Table has no columns."
+        return 1
+    fi
+
+    while IFS= read -r row || [[ -n "$row" ]]; do
+        [[ -z "$row" ]] && continue
+        rows+=("$row")
+    done < "$data_file"
+
+    if [[ ${#rows[@]} -eq 0 ]]; then
+        echo "No records available to delete."
+        return
+    fi
+
+    header=$(IFS=:; echo "${col_names[*]}")
+
+    echo
+    echo "Current table:"
+    printf '%s\n' "${rows[@]}" | printTable "$header"
+
+    echo
+    echo "Choose delete method:"
+    if [[ $pk_index -ge 0 ]]; then
+        echo "1) Delete by Primary Key ($pk_name)"
+    else
+        echo "1) Delete by Primary Key (not available: no Primary Key)"
+    fi
+    echo "2) Delete by column value"
+    echo "3) Delete all records"
+    echo "0) Cancel"
+
+    while true; do
+        read -r -p "Choose an option: " mode
+        case "$mode" in
+            0)
+                echo "Delete cancelled. No changes were saved."
+                return
+                ;;
+            1)
+                if [[ $pk_index -lt 0 ]]; then
+                    echo "This table has no Primary Key. Choose another option."
+                    continue
+                fi
+
+                while true; do
+                    read -r -p "Enter $pk_name value to delete: " value
+                    validate_value "${col_types[$pk_index]}" "$value"
+                    check=$?
+                    if [[ $check -ne 0 ]]; then
+                        value_error "$check" "$pk_name" "${col_types[$pk_index]}"
+                        continue
+                    fi
+                    break
+                done
+
+                matching_rows=()
+                remaining_rows=()
+                for row in "${rows[@]}"; do
+                    IFS=: read -r -a fields <<< "$row"
+                    if [[ "${fields[$pk_index],,}" == "${value,,}" ]]; then
+                        matching_rows+=("$row")
+                    else
+                        remaining_rows+=("$row")
+                    fi
+                done
+                break
+                ;;
+            2)
+                while true; do
+                    read -r -p "Enter column name: " column_name
+                    column_index=-1
+                    for ((i=0; i<${#col_names[@]}; i++)); do
+                        if [[ "${col_names[$i]}" == "$column_name" ]]; then
+                            column_index=$i
+                            break
+                        fi
+                    done
+
+                    if [[ $column_index -ge 0 ]]; then
+                        break
+                    fi
+                    echo "Error: Column '$column_name' does not exist."
+                done
+
+                while true; do
+                    read -r -p "Enter value to delete: " value
+                    validate_value "${col_types[$column_index]}" "$value"
+                    check=$?
+                    if [[ $check -ne 0 ]]; then
+                        value_error "$check" "$column_name" "${col_types[$column_index]}"
+                        continue
+                    fi
+                    break
+                done
+
+                matching_rows=()
+                remaining_rows=()
+                for row in "${rows[@]}"; do
+                    IFS=: read -r -a fields <<< "$row"
+                    if [[ "${fields[$column_index],,}" == "${value,,}" ]]; then
+                        matching_rows+=("$row")
+                    else
+                        remaining_rows+=("$row")
+                    fi
+                done
+                break
+                ;;
+            3)
+                matching_rows=("${rows[@]}")
+                remaining_rows=()
+                break
+                ;;
+            *)
+                echo "Invalid option. Choose 0, 1, 2 or 3."
+                ;;
+        esac
+    done
+
+    if [[ ${#matching_rows[@]} -eq 0 ]]; then
+        echo "No matching records found. Nothing was deleted."
+        return
+    fi
+
+    echo
+    echo "Records that will be deleted:"
+    printf '%s\n' "${matching_rows[@]}" | printTable "$header"
+
+    while true; do
+        read -r -p "Confirm deletion? (y/n): " confirm_choice
+        if valid_yn "$confirm_choice"; then
+            break
+        fi
+        echo "Please enter y or n."
+    done
+
+    if [[ "$confirm_choice" =~ ^[yY]$ ]]; then
+        if _update_write_rows "$data_file" "${remaining_rows[@]}"; then
+            echo "${#matching_rows[@]} record(s) deleted successfully."
+        else
+            echo "Delete failed. No changes were saved."
+            return 1
+        fi
+    else
+        echo "Delete cancelled. No changes were saved."
+    fi
+}
+
 # ==========================================
 # TABLE MENU
 # ==========================================
@@ -538,6 +743,7 @@ tableMenu() {
         "Insert into Table" \
         "Select From Table" \
         "Update Table" \
+        "Delete Records" \
         "Back To Main Menu"
     do
         case $choice in
@@ -556,11 +762,14 @@ tableMenu() {
             "Update Table")
                 update_table
                 ;;
+            "Delete Records")
+                delete_record
+                ;;
             "Back To Main Menu")
                 break
                 ;;
             *)
-                echo "Error: '$REPLY' is not a valid choice. Enter a number from 1 to 6."
+                echo "Error: '$REPLY' is not a valid choice. Enter a number from 1 to 7."
                 ;;
         esac
 
@@ -570,4 +779,3 @@ tableMenu() {
 
     PS3="#? "
 }
-
