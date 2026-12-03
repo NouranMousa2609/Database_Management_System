@@ -67,7 +67,7 @@ case $1 in
 echo "Error: the name is empty. Please enter a name and try again."
 ;;
 2)
-echo "Error: the name is too long (${#2} characters). The maximum is 128 characters. Please enter a shorter name and try again."
+echo "Error: the name is too long (${#2} characters). The maximum is 64 characters. Please enter a shorter name and try again."
 ;;
 3)
 echo "Error: '$2' starts with '${2:0:1}'. A name must start with a letter (A-Z, a-z). Please try again."
