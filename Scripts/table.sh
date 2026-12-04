@@ -171,6 +171,27 @@ insertTable() {
     echo "$row" >> "$data_file"
     echo "Row inserted successfully into '$table_name'."
 }
+<<<<<<< HEAD
+=======
+tableMenu() {
+    PS3="Table menu> "
+    select choice in "Create Table" "List Tables" "Insert into Table" "Select From Table" "Drop Table" "Back To Main Menu"
+    do
+        case $choice in
+            "Create Table")      createTable ;;
+            "List Tables")       listTables ;;
+            "Insert into Table") insertTable ;;
+            "Select From Table") selectFromTable ;;
+            "Drop Table")        dropTable ;;
+            "Back To Main Menu") break ;;
+            *) echo "Error: '$REPLY' is not a valid choice. Please enter a number from 1 to 6 and try again." ;;
+        esac
+        echo
+        REPLY=
+    done
+    PS3="#? "
+}
+>>>>>>> 929f0f8 (Add Drop Table)
 
 printTable() {
     local header="$1"
@@ -279,6 +300,7 @@ selectFromTable() {
     esac
 }
 
+<<<<<<< HEAD
 # ==========================================
 # UPDATE MODULE
 # ==========================================
@@ -339,11 +361,39 @@ update_record() {
         fi
 
         name_error "$check" "$table_name"
+=======
+dropTable() {
+    local db_dir="$DB_ROOT/$selectedDb"
+    local table_name meta_file data_file check confirm
+
+    listTables
+    if ! compgen -G "$db_dir/*.meta" > /dev/null
+    then
+        return
+    fi
+
+    while true
+    do
+        read -r -p "Enter table name to drop: " table_name
+        valid_name "$table_name"
+        check=$?
+
+        if [ $check -ne 0 ]
+        then
+            name_error $check "$table_name"
+        elif [ ! -f "$db_dir/${table_name}.meta" ]
+        then
+            echo "Error: table '$table_name' does not exist in '$selectedDb'. Please try again."
+        else
+            break
+        fi
+>>>>>>> 929f0f8 (Add Drop Table)
     done
 
     meta_file="$db_dir/${table_name}.meta"
     data_file="$db_dir/${table_name}.data"
 
+<<<<<<< HEAD
     if [[ ! -s "$meta_file" || ! -f "$data_file" ]]; then
         echo "Error: Table '$table_name' does not exist."
         return 1
@@ -779,3 +829,18 @@ tableMenu() {
 
     PS3="#? "
 }
+=======
+    read -r -p "Are you sure you want to delete table '$table_name' and all its data? (y/n): " confirm
+    case $confirm in
+        y|Y|yes)
+            rm -f -- "$meta_file" "$data_file" && echo "Table '$table_name' was dropped successfully."
+            ;;
+        n|N|no)
+            echo "Drop cancelled. Table '$table_name' was not deleted."
+            ;;
+        *)
+            echo "Error: please answer y or n. Nothing was deleted."
+            ;;
+    esac
+}
+>>>>>>> 929f0f8 (Add Drop Table)
