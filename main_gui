@@ -607,6 +607,157 @@ drop_table() {
         z_info "Drop cancelled. Table '$TABLE' was not deleted."
     fi
 }
+# ---------------------------------------------------------------- alter table
+
+
+rows_match_meta() {
+    local k
+    local -a f=()
+    for ((k=0; k<${#ROWS[@]}; k++)); do
+        IFS=: read -ra f <<< "${ROWS[k]}"
+        [ ${#f[@]} -eq ${#COLS[@]} ] || return 1
+    done
+    return 0
+}
+
+
+meta_text() {
+    local skip="${1:--1}" i
+    for ((i=0; i<${#COLS[@]}; i++)); do
+        [ $i -eq "$skip" ] && continue
+        printf '%s:%s:%s\n' "${COLS[i]}" "${TYPES[i]}" "${PKS[i]}"
+    done
+}
+
+
+save_table() {
+    local meta="$1" row tmp_meta tmp_data
+    shift
+
+    tmp_meta=$(mktemp "$META.XXXXXX") || { z_err "Cannot create a temporary file."; return 1; }
+    tmp_data=$(mktemp "$DATA.XXXXXX") || {
+        rm -f -- "$tmp_meta"
+        z_err "Cannot create a temporary file."
+        return 1
+    }
+
+    printf '%s\n' "$meta" > "$tmp_meta"
+    for row in "$@"; do
+        printf '%s\n' "$row" >> "$tmp_data"
+    done
+    chmod 644 "$tmp_meta" "$tmp_data" 2>/dev/null
+
+    if mv -- "$tmp_data" "$DATA" && mv -- "$tmp_meta" "$META"; then
+        return 0
+    fi
+
+    rm -f -- "$tmp_meta" "$tmp_data"
+    z_err "Cannot save changes."
+    return 1
+}
+
+add_column() {
+    local name type k dup row meta pk_flag=no
+    local -a new_rows=()
+
+    load_meta
+    load_rows
+    if ! rows_match_meta; then
+        z_err "Some records do not match the table definition (damaged data file). Nothing was changed."
+        return 1
+    fi
+
+    while true; do
+        ask_name "New column name:" || return
+        name="$NAME_OUT"
+
+        dup=no
+        for k in "${COLS[@]}"; do
+            [ "${k,,}" = "${name,,}" ] && dup=yes
+        done
+        if [ "$dup" = yes ]; then
+            z_err "Column '$name' already exists in '$TABLE' (names are not case-sensitive). Choose a different name."
+            continue
+        fi
+        break
+    done
+
+    type=$(pick "Datatype of column '$name':" int string) || return
+
+    if [ $PK_INDEX -lt 0 ] && [ ${#ROWS[@]} -eq 0 ]; then
+        z_yesno "Set '$name' as Primary Key? (optional)" && pk_flag=yes
+    fi
+
+    z_yesno "Add column '$name' ($type) to '$TABLE'?"$'\n\n'"The ${#ROWS[@]} existing row(s) will get NULL in it." || {
+        z_info "Cancelled. No changes were saved."
+        return
+    }
+
+    meta="$(meta_text)"$'\n'"${name}:${type}:${pk_flag}"
+    for row in "${ROWS[@]}"; do
+        new_rows+=("$row:NULL")
+    done
+
+    if save_table "$meta" "${new_rows[@]}"; then
+        z_info "Column '$name' was added to '$TABLE'."
+    fi
+}
+
+drop_column() {
+    local col target row
+    local -a f=() new_rows=()
+
+    load_meta
+    load_rows
+    if ! rows_match_meta; then
+        z_err "Some records do not match the table definition (damaged data file). Nothing was changed."
+        return 1
+    fi
+
+    if [ ${#COLS[@]} -eq 1 ]; then
+        z_err "'$TABLE' has only one column, so it cannot be dropped. Use Drop Table to remove the whole table."
+        return
+    fi
+
+    col=$(pick "Which column do you want to drop?" "${COLS[@]}") || return
+    for ((target=0; target<${#COLS[@]}; target++)); do
+        [ "${COLS[target]}" = "$col" ] && break
+    done
+
+    local warn=""
+    if [ $target -eq $PK_INDEX ]; then
+        warn=$'\n\n'"Warning: '$col' is the Primary Key. The table will have no Primary Key after this."
+    fi
+
+    z_yesno "Drop column '$col' and its data in ${#ROWS[@]} row(s)? This cannot be undone.$warn" || {
+        z_info "Cancelled. No changes were saved."
+        return
+    }
+
+    for row in "${ROWS[@]}"; do
+        IFS=: read -ra f <<< "$row"
+        unset 'f[target]'
+        new_rows+=("$(join_by "${f[@]}")")
+    done
+
+    if save_table "$(meta_text "$target")" "${new_rows[@]}"; then
+        z_info "Column '$col' was dropped from '$TABLE'."
+    fi
+}
+
+alter_table() {
+    local choice
+    pick_table "Alter which table?" || return
+
+    while true; do
+        choice=$(pick "Altering table '$TABLE'" "Add Column" "Drop Column" "Back") || return
+        case $choice in
+            "Add Column")  add_column ;;
+            "Drop Column") drop_column ;;
+            "Back")        return ;;
+        esac
+    done
+}
 
 table_menu() {
     local c
@@ -615,9 +766,9 @@ table_menu() {
             z_err "Database '$selectedDb' no longer exists. Going back to the main menu."
             break
         fi
-        c=$(pick "Database: $selectedDb" \
+                c=$(pick "Database: $selectedDb" \
             "Create Table" "List Tables" "Insert into Table" "Select From Table" \
-            "Update Table" "Delete Records" "Drop Table" "Back To Main Menu") || break
+            "Update Table" "Delete Records" "Alter Table" "Drop Table" "Back To Main Menu") || break
         case $c in
             "Create Table")      create_table ;;
             "List Tables")       show_tables ;;
@@ -625,6 +776,7 @@ table_menu() {
             "Select From Table") select_rows ;;
             "Update Table")      update_row ;;
             "Delete Records")    delete_rows ;;
+            "Alter Table")       alter_table ;;
             "Drop Table")        drop_table ;;
             "Back To Main Menu") break ;;
         esac

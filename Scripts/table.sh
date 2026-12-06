@@ -661,6 +661,197 @@ delete_record() {
     fi
 }
 
+
+
+_rows_match_meta() {
+    local k
+    local -a f=()
+    for ((k=0; k<${#ROWS[@]}; k++)); do
+        IFS=: read -r -a f <<< "${ROWS[k]}"
+        (( ${#f[@]} == ${#C_NAMES[@]} )) || return 1
+    done
+    return 0
+}
+
+
+_meta_text() {
+    local skip="${1:--1}" i
+    for ((i=0; i<${#C_NAMES[@]}; i++)); do
+        (( i == skip )) && continue
+        printf '%s:%s:%s\n' "${C_NAMES[i]}" "${C_TYPES[i]}" "${C_PKS[i]}"
+    done
+}
+
+
+
+_save_table() {
+    local meta="$1" row tmp_meta tmp_data
+    shift
+
+    tmp_meta=$(mktemp "${T_META}.XXXXXX") || {
+        echo "Error: Cannot create temporary file."
+        return 1
+    }
+    tmp_data=$(mktemp "${T_DATA}.XXXXXX") || {
+        rm -f -- "$tmp_meta"
+        echo "Error: Cannot create temporary file."
+        return 1
+    }
+
+    printf '%s\n' "$meta" > "$tmp_meta"
+    for row in "$@"; do
+        printf '%s\n' "$row" >> "$tmp_data"
+    done
+    chmod 644 "$tmp_meta" "$tmp_data" 2>/dev/null
+
+    if mv -- "$tmp_data" "$T_DATA" && mv -- "$tmp_meta" "$T_META"; then
+        return 0
+    fi
+
+    rm -f -- "$tmp_meta" "$tmp_data"
+    echo "Error: Cannot save changes."
+    return 1
+}
+
+add_column() {
+    local name type k dup row meta rc pk_flag="no"
+    local -a new_rows=()
+
+    load_meta "$T_META"
+    load_rows "$T_DATA"
+    if ! _rows_match_meta; then
+        echo "Error: some records do not match the table definition (damaged data file). Nothing was changed."
+        return 1
+    fi
+
+    while true; do
+        read_name "New column name" || return
+        name="$NAME_OUT"
+
+        dup="no"
+        for k in "${C_NAMES[@]}"; do
+            [[ "${k,,}" == "${name,,}" ]] && dup="yes"
+        done
+        if [[ "$dup" == "yes" ]]; then
+            echo "Error: column '$name' already exists in '$T_NAME' (names are not case-sensitive). Choose a different name."
+            continue
+        fi
+        break
+    done
+
+    while true; do
+        ask "Column '$name' datatype (int/string): " || return
+        type="$(trim "$ANSWER")"
+        type="${type,,}"
+        valid_datatype "$type" && break
+        echo "Error: '$ANSWER' is not a valid datatype. Type int or string (any letter case)."
+    done
+
+
+    if (( PK_IDX < 0 && ${#ROWS[@]} == 0 )); then
+        ask_yn "Set '$name' as Primary Key? (optional)" n
+        rc=$?
+        (( rc == 0 )) && pk_flag="yes"
+    fi
+
+    ask_yn "Add column '$name' ($type) to '$T_NAME'? The ${#ROWS[@]} existing row(s) will get NULL in it" y
+    rc=$?
+    if (( rc != 0 )); then
+        echo "Cancelled. No changes were saved."
+        return
+    fi
+
+    meta="$(_meta_text)"$'\n'"${name}:${type}:${pk_flag}"
+    for row in "${ROWS[@]}"; do
+        new_rows+=("$row:NULL")
+    done
+
+    if _save_table "$meta" "${new_rows[@]}"; then
+        echo "Column '$name' was added to '$T_NAME'."
+    else
+        echo "Add column failed. No changes were saved."
+        return 1
+    fi
+}
+
+drop_column() {
+    local target rc row
+    local -a f=() new_rows=()
+
+    load_meta "$T_META"
+    load_rows "$T_DATA"
+    if ! _rows_match_meta; then
+        echo "Error: some records do not match the table definition (damaged data file). Nothing was changed."
+        return 1
+    fi
+
+    if (( ${#C_NAMES[@]} == 1 )); then
+        echo "Error: '$T_NAME' has only one column, so it cannot be dropped. Use Drop Table to remove the whole table."
+        return
+    fi
+
+    echo "Columns: ${C_NAMES[*]}"
+    ask_column "Enter column name to drop" || return
+    target=$COL_IDX
+
+    if (( target == PK_IDX )); then
+        echo "Warning: '${C_NAMES[target]}' is the Primary Key. The table will have no Primary Key after this."
+    fi
+
+    ask_yn "Drop column '${C_NAMES[target]}' and its data in ${#ROWS[@]} row(s)? This cannot be undone" n
+    rc=$?
+    if (( rc != 0 )); then
+        echo "Cancelled. No changes were saved."
+        return
+    fi
+
+    for row in "${ROWS[@]}"; do
+        IFS=: read -r -a f <<< "$row"
+        unset 'f[target]'
+        new_rows+=("$(join_fields "${f[@]}")")
+    done
+
+    if _save_table "$(_meta_text "$target")" "${new_rows[@]}"; then
+        echo "Column '${C_NAMES[target]}' was dropped from '$T_NAME'."
+    else
+        echo "Drop column failed. No changes were saved."
+        return 1
+    fi
+}
+
+alterTable() {
+    local choice
+
+    listTables || return
+    ask_table "Enter table name to alter" || return
+
+    while true; do
+        echo
+        echo "Altering table '$T_NAME'"
+        echo "1) Add Column"
+        echo "2) Drop Column"
+        echo "0) Back"
+
+        ask "Choose 0, 1 or 2: " || return
+        choice="$(trim "$ANSWER")"
+
+        case "$choice" in
+            0)
+                return
+                ;;
+            1)
+                add_column
+                ;;
+            2)
+                drop_column
+                ;;
+            *)
+                echo "Error: '$ANSWER' is not valid. Choose 0, 1 or 2."
+                ;;
+        esac
+    done
+}
+
 dropTable() {
     local rc
 
@@ -689,6 +880,7 @@ tableMenu() {
         "Select From Table"
         "Update Table"
         "Delete Records"
+        "Alter Table"
         "Drop Table"
         "Back To Main Menu"
     )
@@ -713,6 +905,7 @@ tableMenu() {
             "Select From Table") selectFromTable ;;
             "Update Table")      update_table ;;
             "Delete Records")    delete_record ;;
+            "Alter Table")       alterTable ;;
             "Drop Table")        dropTable ;;
             "Back To Main Menu") break ;;
             *)
