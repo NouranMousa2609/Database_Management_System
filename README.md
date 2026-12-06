@@ -12,8 +12,6 @@ BashDB provides an interactive command-line interface that allows users to creat
 - [Requirements](#requirements)
 - [Getting Started](#getting-started)
 - [Usage](#usage)
-- [Data Validation Rules](#data-validation-rules)
-- [How Data Is Stored](#how-data-is-stored)
 - [Project Structure](#project-structure)
 - [Limitations](#limitations)
 - [Author](#author)
