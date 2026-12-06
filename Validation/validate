@@ -1,155 +1,476 @@
 #! /usr/bin/bash
+shopt -s extglob
+
+MAX_NAME_LEN=64
+MAX_VALUE_LEN=255
+MAX_COLUMNS=100
+MAX_INT_DIGITS=18
+
+TAB=$(printf '\t')
+
 RESERVED_WORDS=" ADD ALL ALTER AND ANY AS ASC AUTHORIZATION BACKUP BEGIN BETWEEN BREAK BROWSE BULK BY CASCADE CASE CHECK CHECKPOINT CLOSE CLUSTERED COALESCE COLLATE COLUMN COMMIT COMPUTE CONSTRAINT CONTAINS CONTAINSTABLE CONTINUE CONVERT CREATE CROSS CURRENT CURRENT_DATE CURRENT_TIME CURRENT_TIMESTAMP CURRENT_USER CURSOR DATABASE DBCC DEALLOCATE DECLARE DEFAULT DELETE DENY DESC DISK DISTINCT DISTRIBUTED DOUBLE DROP DUMP ELSE END ERRLVL ESCAPE EXCEPT EXEC EXECUTE EXISTS EXIT EXTERNAL FETCH FILE FILLFACTOR FOR FOREIGN FREETEXT FREETEXTTABLE FROM FULL FUNCTION GOTO GRANT GROUP HAVING HOLDLOCK IDENTITY IDENTITY_INSERT IDENTITYCOL IF IN INDEX INNER INSERT INTERSECT INTO IS JOIN KEY KILL LEFT LIKE LINENO LOAD MERGE NATIONAL NOCHECK NONCLUSTERED NOT NULL NULLIF OF OFF OFFSETS ON OPEN OPENDATASOURCE OPENQUERY OPENROWSET OPENXML OPTION OR ORDER OUTER OVER PERCENT PIVOT PLAN PRECISION PRIMARY PRINT PROC PROCEDURE PUBLIC RAISERROR READ READTEXT RECONFIGURE REFERENCES REPLICATION RESTORE RESTRICT RETURN REVERT REVOKE RIGHT ROLLBACK ROWCOUNT ROWGUIDCOL RULE SAVE SCHEMA SECURITYAUDIT SELECT SEMANTICKEYPHRASETABLE SEMANTICSIMILARITYDETAILSTABLE SEMANTICSIMILARITYTABLE SESSION_USER SET SETUSER SHUTDOWN SOME STATISTICS SYSTEM_USER TABLE TABLESAMPLE TEXTSIZE THEN TO TOP TRAN TRANSACTION TRIGGER TRUNCATE TRY_CONVERT TSEQUAL UNION UNIQUE UNPIVOT UPDATE UPDATETEXT USE USER VALUES VARYING VIEW WAITFOR WHEN WHERE WHILE WITH WRITETEXT "
 
 
-is_reserved() {
-upperWord="${1^^}"                      
-for reservedWord in $RESERVED_WORDS     
-do
-	if [ "$reservedWord" == "$upperWord" ]
-	then
-		return 0                        
-	fi
-done
-return 1                                
+to_lower() {
+    printf '%s' "$1" | tr '[:upper:]' '[:lower:]'
 }
+
+to_upper() {
+    printf '%s' "$1" | tr '[:lower:]' '[:upper:]'
+}
+
+
+trim() {
+    t="$1"
+    t="${t##+([ $TAB])}"
+    t="${t%%+([ $TAB])}"
+    printf '%s' "$t"
+}
+
+
+is_digits() {
+    [[ $1 = +([0-9]) ]]
+}
+
+
+is_null_word() {
+    [[ $(to_lower "$1") = "null" ]]
+}
+
+
+is_reserved() {
+    ir_up=$(to_upper "$1")
+
+    for ir_word in $RESERVED_WORDS
+    do
+        if [ "$ir_word" = "$ir_up" ]
+        then
+            return 0
+        fi
+    done
+
+    return 1
+}
+
+
+ask() {
+    ANSWER=""
+    if ! IFS= read -r -p "$1" ANSWER
+    then
+        echo
+        echo "Input cancelled (Ctrl-D)."
+        return 1
+    fi
+    return 0
+}
+
+
+ask_yn() {
+    local prompt="$1"
+    local answer
+
+    while true; do
+        read -r -p "$prompt (y/n): " answer
+
+        case "${answer,,}" in
+            y|yes)
+                return 0
+                ;;
+            n|no)
+                return 1
+                ;;
+            *)
+                echo "please enter y or n."
+                ;;
+        esac
+    done
+}
+
+
+match_option() {
+    typed=$(to_lower "$(trim "$1")")
+    shift
+
+    for opt in "$@"
+    do
+        if [[ $(to_lower "$opt") = "$typed" ]]
+        then
+            printf '%s' "$opt"
+            return 0
+        fi
+    done
+    return 1
+}
+
 
 valid_name() {
-checkName="$1"
+    name="$1"
 
-# 1) empty
-case "$checkName" in
-"")
-return 1
-;;
-esac
-
-# 2) too long
-if [ ${#checkName} -gt 64 ]
-then
-return 2
-fi
-
-# 3) first character: letter only
-case "$checkName" in
-[A-Za-z]*)
-;;
-*)
-return 3
-;;
-esac
-
-# 4) every character: letter, digit, _ @ # $   (loop over the characters)
-for ((charIndex=0; charIndex<${#checkName}; charIndex++))
-do
-	oneChar="${checkName:charIndex:1}"
-	case "$oneChar" in
-	[A-Za-z0-9_@#$])
-	;;
-	*)
-	return 4
-	;;
-	esac
-done
-
-# 5) reserved keyword
-if is_reserved "$checkName"
-then
-return 5
-fi
-
-return 0
-}
-
-name_error() {
-case $1 in
-1)
-echo "Error: the name is empty. Please enter a name and try again."
-;;
-2)
-echo "Error: the name is too long (${#2} characters). The maximum is 64 characters. Please enter a shorter name and try again."
-;;
-3)
-echo "Error: '$2' starts with '${2:0:1}'. A name must start with a letter (A-Z, a-z). Please try again."
-;;
-4)
-
-for ((nameErrorIndex=0; nameErrorIndex<${#2}; nameErrorIndex++))
-do
-	nameErrorChar="${2:nameErrorIndex:1}"
-	case "$nameErrorChar" in
-	[A-Za-z0-9_@#$])
-	;;
-	" ")
-	echo "Error: '$2' contains a space. Spaces are not allowed; use _ instead (for example my_db). Please try again."
-	break
-	;;
-	*)
-	echo "Error: '$2' contains the character '$nameErrorChar' which is not allowed. Use only letters, digits and _ @ # \$ . Please try again."
-	break
-	;;
-	esac
-done
-;;
-5)
-echo "Error: '$2' is a reserved SQL Server keyword and cannot be used as a name. Please choose a different name and try again."
-;;
-*)
-echo "Error: the name is not valid. Please try again."
-;;
-esac
-}
-
-
-
-valid_positive_int() {
-    [[ "$1" =~ ^[1-9][0-9]*$ ]]
-}
-
-
-valid_datatype() {
-    [[ "$1" == "int" || "$1" == "string" ]]
-}
-
-
-valid_yn() {
-    [[ "$1" =~ ^[yYnN]$ ]]
-}
-
-# return codes: 0 ok, 1 empty, 2 contains ':', 3 not an int, 4 unknown datatype
-validate_value() {
-    local col_type="$1" value="$2"
-    if [ -z "$value" ]
+    # 1) empty or only spaces
+    if [[ -z $(trim "$name") ]]
     then
         return 1
     fi
-    case "$value" in
-        *:*) return 2 ;;
+
+    case "$name" in
+    " "*|"$TAB"*)                 # 6) leading space / tab
+        return 6
+        ;;
+    *" "|*"$TAB")                 # 7) trailing space / tab
+        return 7
+        ;;
+    *" "*|*"$TAB"*)               # 8) space / tab in the middle
+        return 8
+        ;;
     esac
-    case "$col_type" in
-        int)    if [[ ! "$value" =~ ^-?[0-9]+$ ]]
-                then
-                    return 3
-                fi ;;
-        string) ;;
-        *)      return 4 ;;
+
+    # 2) too long
+    if [[ ${#name} -gt $MAX_NAME_LEN ]]
+    then
+        return 2
+    fi
+
+    # 3) first character must be a letter
+    if [[ $name != [A-Za-z]* ]]
+    then
+        return 3
+    fi
+
+    # 4) every character: letter, digit, _ @ # $
+    if [[ $name != +([A-Za-z0-9_@#$]) ]]
+    then
+        return 4
+    fi
+
+    # 5) reserved keyword
+    if is_reserved "$name"
+    then
+        return 5
+    fi
+
+    return 0
+}
+
+name_error() {
+    code="$1"
+    name="$2"
+
+    case $code in
+    1)
+        echo "Error: the name is empty (or only spaces). Please enter a name and try again."
+        ;;
+    2)
+        echo "Error: the name is too long (${#name} characters). The maximum is $MAX_NAME_LEN characters. Please enter a shorter name and try again."
+        ;;
+    3)
+        echo "Error: '$name' starts with '${name:0:1}'. A name must start with a letter (A-Z, a-z). Please try again."
+        ;;
+    4)
+        # find the first bad character and report it
+        for ((i=0;i<${#name};i++))
+        do
+            c="${name:$i:1}"
+            if [[ $c = [[:cntrl:]] ]]
+            then
+                echo "Error: '$name' contains a control character which is not allowed. Please try again."
+                break
+            elif [[ $c != [A-Za-z0-9_@#$] ]]
+            then
+                echo "Error: '$name' contains the character '$c' which is not allowed. Use only letters, digits and _ @ # \$ . Please try again."
+                break
+            fi
+        done
+        ;;
+    5)
+        if is_null_word "$name"
+        then
+            echo "Error: 'NULL' is a reserved word (it means \"no value\") and cannot be used as a name. Please choose a different name."
+        else
+            echo "Error: '$name' is a reserved SQL keyword and cannot be used as a name (names are not case-sensitive). Please choose a different name."
+        fi
+        ;;
+    6)
+        echo "Error: '$name' starts with a space. Leading spaces are not allowed. Remove it and try again."
+        ;;
+    7)
+        echo "Error: '$name' ends with a space. Trailing spaces are not allowed. Remove it and try again."
+        ;;
+    8)
+        echo "Error: '$name' contains a space (or tab) inside it. Spaces are not allowed; use _ instead (for example my_name). Please try again."
+        ;;
+    *)
+        echo "Error: the name is not valid. Please try again."
+        ;;
     esac
+}
+
+
+read_name() {
+    while true
+    do
+        ask "$1 (or /q to cancel): " || return 1
+
+        if [[ $ANSWER = "/q" ]]
+        then
+            echo "Cancelled."
+            return 1
+        fi
+
+        valid_name "$ANSWER"
+        check=$?
+
+        if [[ $check -eq 0 ]]
+        then
+            NAME_OUT="$ANSWER"
+            return 0
+        fi
+
+        name_error "$check" "$ANSWER"
+    done
+}
+
+
+
+resolve_db() {
+    want=$(to_lower "$1")
+
+    for d in "$DB_ROOT"/*/
+    do
+        if [[ -d $d ]]
+        then
+            d="${d%/}"
+            base="${d##*/}"
+            if [[ $(to_lower "$base") = "$want" ]]
+            then
+                echo "$base"
+                return 0
+            fi
+        fi
+    done
+    return 1
+}
+
+# resolve_table name [.meta|.data]   (uses $selectedDb)
+resolve_table() {
+    want=$(to_lower "$1")
+    suffix="$2"
+
+    if [[ -z $suffix ]]
+    then
+        suffix=".meta"
+    fi
+
+    for f in "$DB_ROOT/$selectedDb"/*"$suffix"
+    do
+        if [[ -e $f ]]
+        then
+            base="${f##*/}"
+            base="${base%"$suffix"}"
+            if [[ $(to_lower "$base") = "$want" ]]
+            then
+                echo "$base"
+                return 0
+            fi
+        fi
+    done
+    return 1
+}
+
+
+valid_positive_int() {
+    [[ $1 = +([0-9]) && $1 != 0* ]]
+}
+
+# valid_index value max -> whole number from 1 to max
+valid_index() {
+    if valid_positive_int "$1" && [[ ${#1} -le 9 && $1 -le $2 ]]
+    then
+        return 0
+    fi
+    return 1
+}
+
+valid_column_count() {
+    if valid_positive_int "$1" && [[ ${#1} -le 3 && $1 -le $MAX_COLUMNS ]]
+    then
+        return 0
+    fi
+    return 1
+}
+
+count_error() {
+    v="$1"
+
+    if [[ -z $(trim "$v") ]]
+    then
+        echo "Error: the number of columns is empty. Enter a whole number from 1 to $MAX_COLUMNS."
+    elif [[ $v = *[" $TAB"]* ]]
+    then
+        echo "Error: '$v' contains spaces. Enter digits only, for example 3."
+    elif ! is_digits "$v"
+    then
+        echo "Error: '$v' is not a whole number. Enter digits only, for example 3."
+    else
+        echo "Error: '$v' is out of range. Enter a whole number from 1 to $MAX_COLUMNS (no leading zeros)."
+    fi
+}
+
+valid_datatype() {
+    case $(to_lower "$1") in
+    int|string)
+        return 0
+        ;;
+    esac
+    return 1
+}
+
+valid_yn() {
+    case $(to_lower "$1") in
+    y|yes|n|no)
+        return 0
+        ;;
+    esac
+    return 1
+}
+
+validate_value() {
+    type="$1"
+    value="$2"
+    pk="${3:-no}"
+
+    # 1) empty or only spaces
+    if [[ -z $(trim "$value") ]]
+    then
+        return 1
+    fi
+
+    # 2) ':' is the column separator in the data file
+    if [[ $value = *:* ]]
+    then
+        return 2
+    fi
+
+    # 5) tab / control characters
+    if [[ $value = *[[:cntrl:]]* ]]
+    then
+        return 5
+    fi
+
+    # 6) leading / trailing space
+    if [[ $value = " "* || $value = *" " ]]
+    then
+        return 6
+    fi
+
+    # 7) too long
+    if [[ ${#value} -gt $MAX_VALUE_LEN ]]
+    then
+        return 7
+    fi
+
+    # NULL: allowed everywhere except in the primary key
+    if is_null_word "$value"
+    then
+        if [[ $pk = "yes" ]]
+        then
+            return 9
+        fi
+        return 0
+    fi
+
+    # datatype
+    case $type in
+    int)
+        digits="${value#-}"
+        if ! is_digits "$digits"
+        then
+            return 3
+        fi
+        if [[ ${#digits} -gt $MAX_INT_DIGITS ]]
+        then
+            return 8
+        fi
+        ;;
+    string)
+        ;;
+    *)
+        return 4
+        ;;
+    esac
+
     return 0
 }
 
 value_error() {
     case $1 in
-    1) echo "Error: the value for '$2' is empty. Please enter a value." ;;
+    1) echo "Error: the value for '$2' is empty. Type a value, or type NULL for no value (NULL is not allowed in a primary key)." ;;
     2) echo "Error: the value for '$2' contains ':' which is not allowed. Please try again." ;;
-    3) echo "Error: '$2' is an int column, so the value must be a whole number like 5 or -12. Please try again." ;;
+    3) echo "Error: '$2' is an int column, so the value must be a whole number like 5 or -12 (no spaces, no decimals). Please try again." ;;
+    5) echo "Error: the value for '$2' contains a tab or control character which is not allowed. Please try again." ;;
+    6) echo "Error: the value for '$2' starts or ends with a space. Remove the extra spaces and try again." ;;
+    7) echo "Error: the value for '$2' is too long. The maximum is $MAX_VALUE_LEN characters. Please try again." ;;
+    8) echo "Error: the number for '$2' is too large. Use at most $MAX_INT_DIGITS digits. Please try again." ;;
+    9) echo "Error: '$2' is the primary key, so it cannot be NULL. Please enter a real value." ;;
     *) echo "Error: unknown datatype '$3' for column '$2'." ;;
     esac
 }
 
-# returns 0 if the value is NOT already in column $2 of file $1 (allowed), 1 if it is a duplicate
-validate_pk() {
-    local data_file="$1" col_index="$2" value="$3"
-    [ -s "$data_file" ] || return 0
-    ! VAL="$value" awk -F: -v c="$col_index" '$c == ENVIRON["VAL"] { found=1 } END { exit !found }' "$data_file"
+
+normalize_value() {
+    type="$1"
+    value="$2"
+
+    if is_null_word "$value"
+    then
+        printf 'NULL'
+    elif [[ $type = "int" ]]
+    then
+        sign=""
+        if [[ $value = -* ]]
+        then
+            sign="-"
+            value="${value#-}"
+        fi
+
+        value="${value##+(0)}"        
+        if [[ -z $value ]]            
+        then
+            value=0
+            sign=""
+        fi
+
+        printf '%s%s' "$sign" "$value"
+    else
+        printf '%s' "$value"
+    fi
 }
 
+validate_pk() {
+    if [[ ! -s $1 ]]
+    then
+        return 0
+    fi
+
+    WANT="$3" awk -F: -v col="$2" '
+        BEGIN { found = 0 }
+        {
+            if (tolower($col) == tolower(ENVIRON["WANT"]))
+                found = 1
+        }
+        END { exit found }
+    ' "$1"
+}
+
+
+append_row() {
+    if [[ -s $1 ]]
+    then
+        last=$(tail -c1 "$1")
+        if [[ -n $last ]]
+        then
+            printf '\n' >> "$1" || return 1
+        fi
+    fi
+
+    printf '%s\n' "$2" >> "$1"
+}

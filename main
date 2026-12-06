@@ -1,47 +1,77 @@
 #! /usr/bin/bash
 # Step 1: Start menu
 
-
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 DB_ROOT="$SCRIPT_DIR/databases"
+
+for f in "$SCRIPT_DIR/Validation/validate" "$SCRIPT_DIR/Scripts/database" "$SCRIPT_DIR/Scripts/table.sh"
+do
+    if [ ! -f "$f" ]
+    then
+        echo "Error: required file '$f' is missing." >&2
+        exit 1
+    fi
+done
 
 source "$SCRIPT_DIR/Validation/validate"
 source "$SCRIPT_DIR/Scripts/database"
 
-if [ -e "$DB_ROOT" ]
+if ! mkdir -p "$DB_ROOT"
 then
-cd "$DB_ROOT"
-echo "DBMS is ready"
+    echo "Error: cannot create the databases folder '$DB_ROOT'. Check the permissions." >&2
+    exit 1
+fi
 
-else
-mkdir "$DB_ROOT"
-cd "$DB_ROOT"
-echo "DBMS is ready"
+if ! cd "$DB_ROOT"
+then
+    echo "Error: cannot open the databases folder '$DB_ROOT'." >&2
+    exit 1
+fi
+
+if [ ! -w "$DB_ROOT" ]
+then
+    echo "Warning: '$DB_ROOT' is read-only. You can browse but not change anything."
 fi
 
 
-select option in "Create Database" "List Databases" "Connect To Database" "Drop Database" "Exit"
+trap 'echo; echo "Goodbye"; exit 0' INT
+
+echo "DBMS is ready"
+
+selectedDb=""
+mainOptions=("Create Database" "List Databases" "Connect To Database" "Drop Database" "Exit")
+
+PS3="Main menu> "
+select option in "${mainOptions[@]}"
 do
-case $option in 
-"Create Database")
-createDB
-;;
-"List Databases")
-listDB
-;;
-"Connect To Database")
-selectDB
-;;
-"Drop Database")
-dropDB
-;;
-"Exit")
-echo "Goodbye"
-break
-;;
-*)
-echo "Error: '$REPLY' is not a valid choice. Please enter a number from 1 to 5 and try again."
-;;
-esac
-REPLY=
+    # accept the option text too (any letter case): "exit", "Create database" ...
+    if [ -z "$option" ]
+    then
+        option=$(match_option "$REPLY" "${mainOptions[@]}")
+    fi
+
+    case $option in
+    "Create Database")
+        createDB
+        ;;
+    "List Databases")
+        listDB
+        ;;
+    "Connect To Database")
+        selectDB
+        ;;
+    "Drop Database")
+        dropDB
+        ;;
+    "Exit")
+        echo "Goodbye"
+        break
+        ;;
+    *)
+        echo "Error: '$REPLY' is not a valid choice. Enter a number from 1 to 5 (or the option name) and try again."
+        ;;
+    esac
+    echo
+    REPLY=
 done
+

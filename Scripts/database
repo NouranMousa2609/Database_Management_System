@@ -1,119 +1,112 @@
 #! /usr/bin/bash
 source "$SCRIPT_DIR/Scripts/table.sh"
+
 createDB() {
-    while true                      
+    local real
+
+    while true
     do
-        read -r -p "Please Enter Database name: " dbName
-        valid_name "$dbName"        
-        nameCheck=$?                
+        read_name "Please enter database name" || return
 
-        if [ $nameCheck -eq 0 ]
+        if real=$(resolve_db "$NAME_OUT")
         then
-            break                   
+            echo "Error: a database named '$real' already exists (names are not case-sensitive, so '$NAME_OUT' is the same). Please choose another name."
+            continue
         fi
-
-        name_error $nameCheck "$dbName"   
+        break
     done
 
-    if [ -e "$dbName" ]
+    if mkdir -- "$DB_ROOT/$NAME_OUT" 2>/dev/null
     then
-        echo "Error: database '$dbName' already exists."
+        echo "Database '$NAME_OUT' was created successfully."
     else
-        mkdir "$dbName"
-        echo "Database '$dbName' was created successfully."
+        echo "Error: could not create database '$NAME_OUT'. Check the folder permissions."
     fi
 }
 
 listDB() {
-found=0
-for d in */
-do
-    if [ -d "$d" ]
-    then
-        if [ $found -eq 0 ]
+    local d
+    found=0
+
+    for d in "$DB_ROOT"/*/
+    do
+        if [ -d "$d" ]
         then
-        echo "Existing databases:"
+            if [ $found -eq 0 ]
+            then
+                echo "Existing databases:"
+            fi
+            d="${d%/}"
+            echo "  ${d##*/}"
+            found=1
         fi
-        echo "${d%/}"
-        found=1
+    done
+
+    if [ $found -eq 0 ]
+    then
+        echo "There are no databases yet. Choose Create Database to make one."
     fi
-done
-if [ $found -eq 0 ]
-then
-echo "There are no databases yet. Choose Create Database to make one."
-fi
 }
 
-
 selectDB() {
-    listDB                      
-    if [ $found -eq 0 ]         
+    local real
+
+    listDB
+    if [ $found -eq 0 ]
     then
         return
     fi
 
     while true
     do
-        read -r -p "Please Enter Database name: " selectedDb
-        valid_name "$selectedDb"
-        nameCheck=$?
+        read_name "Please enter database name to connect to" || return
 
-        if [ $nameCheck -eq 0 ]
+        if real=$(resolve_db "$NAME_OUT")
         then
-            break               
+            break
         fi
-
-        name_error $nameCheck "$selectedDb"   
+        echo "Error: database '$NAME_OUT' does not exist. Choose one of the databases listed above."
     done
 
-    if [ -d "$selectedDb" ]
-    then
-        cd "$selectedDb"
-        echo "Database '$selectedDb' is selected."
-        tableMenu
-        cd "$DB_ROOT"
-    else
-        echo "Error: database '$selectedDb' does not exist."
-    fi
+    selectedDb="$real"
+    echo "Database '$selectedDb' is selected."
+    tableMenu
+    selectedDb=""
 }
 
 dropDB() {
-    listDB                      
-    if [ $found -eq 0 ]         
+    local real rc
+
+    listDB
+    if [ $found -eq 0 ]
     then
         return
     fi
 
     while true
     do
-        read -r -p "Please Enter Database name to drop: " dropName
-        valid_name "$dropName"
-        nameCheck=$?
+        read_name "Please enter database name to drop" || return
 
-        if [ $nameCheck -eq 0 ]
+        if real=$(resolve_db "$NAME_OUT")
         then
-            break               
+            break
         fi
-
-        name_error $nameCheck "$dropName"     
+        echo "Error: database '$NAME_OUT' does not exist. Choose one of the databases listed above."
     done
 
-    if [ ! -d "$dropName" ]
-    then
-        echo "Error: database '$dropName' does not exist."
-        return
-    fi
+    ask_yn "Are you sure you want to delete '$real' and all its tables?" n
+    rc=$?
 
-    read -r -p "Are you sure you want to delete '$dropName' and all its tables? (y/n): " confirm
-    case $confirm in
-        y|Y|yes)
-            rm -r -- "$dropName" && echo "Database '$dropName' was dropped successfully."
-            ;;
-        n|N|no)
-            echo "Drop cancelled. Database '$dropName' was not deleted."
-            ;;
-        *)
-            echo "Error: please answer y or n. Nothing was deleted."
-            ;;
-    esac
+    if [ $rc -eq 0 ]
+    then
+        if rm -r -- "$DB_ROOT/$real"
+        then
+            echo "Database '$real' was dropped successfully."
+        else
+            echo "Error: could not drop database '$real'. Check the folder permissions."
+        fi
+    else
+        echo "Drop cancelled. Database '$real' was not deleted."
+    fi
 }
+
