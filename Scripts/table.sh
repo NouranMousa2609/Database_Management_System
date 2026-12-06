@@ -107,6 +107,12 @@ read_value() {
             return 2
         fi
 
+
+        if [[ "$pk" == "no" && -z "$ANSWER" ]]; then
+            VALUE_OUT="NULL"
+            return 0
+        fi
+
         validate_value "$type" "$ANSWER" "$pk"
         check=$?
         if (( check != 0 )); then
@@ -132,7 +138,7 @@ value_prompt() {
     if (( i == PK_IDX )); then
         p+=" [Primary Key]"
     else
-        p+=" [type NULL for no value]"
+        p+=" [empty or NULL for no value]"
     fi
     printf '%s: ' "$p"
 }

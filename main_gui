@@ -210,6 +210,12 @@ ask_value() {
     while true; do
         v=$(z_ask "$label" "$initial") || return 1
 
+
+        if [ "$pk" = "no" ] && [ -z "$v" ]; then
+            VALUE_OUT="NULL"
+            return 0
+        fi
+
         validate_value "${TYPES[i]}" "$v" "$pk"
         code=$?
         if [ $code -ne 0 ]; then
@@ -378,7 +384,6 @@ show_tables() {
     z_info "Existing tables:"$'\n\n'"$(printf '%s\n' "${TABLES[@]}")"
 }
 
-# read_new_row -> sets ROW_NEW; returns 1 if the user cancels
 read_new_row() {
     local i label
     ROW_NEW=""
@@ -387,7 +392,7 @@ read_new_row() {
         if [ $i -eq $PK_INDEX ]; then
             label+=" [Primary Key]"
         else
-            label+=" [type NULL for no value]"
+            label+=" [empty = NULL]"
         fi
         ask_value "$i" "Enter $label:" "" _pk_free_file || return 1
         ROW_NEW+="${ROW_NEW:+:}$VALUE_OUT"
@@ -547,9 +552,24 @@ delete_rows() {
 
     while true; do
         keep=(); gone=(); removed=0
-        mode=$(pick "Delete method:" "Pick a record" "By column value" "All records") || return
+        mode=$(pick "Delete method:" "By Primary Key" "Pick a record" "By column value" "All records") || return
 
         case $mode in
+            "By Primary Key")
+                if [ $PK_INDEX -lt 0 ]; then
+                    z_err "Table '$TABLE' has no Primary Key. Choose another method."
+                    continue
+                fi
+                ask_value "$PK_INDEX" "Enter ${COLS[PK_INDEX]} value to delete:" || continue
+                for r in "${ROWS[@]}"; do
+                    IFS=: read -ra f <<< "$r"
+                    if [ -n "${f[PK_INDEX]:-}" ] && [ "${f[PK_INDEX],,}" = "${VALUE_OUT,,}" ]; then
+                        gone+=("$r")
+                    else
+                        keep+=("$r")
+                    fi
+                done
+                ;;
             "Pick a record")
                 pick_row "Select the record to delete:" || continue
                 for r in "${ROWS[@]}"; do
